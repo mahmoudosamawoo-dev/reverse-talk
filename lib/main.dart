@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
@@ -5,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/game_screen.dart';
+import 'services/admob_monetization.dart';
 import 'services/audio_engine.dart';
 import 'services/audio_manager.dart';
+import 'services/monetization.dart';
 import 'services/share_service.dart';
 import 'services/stats.dart';
 import 'theme/app_theme.dart';
@@ -15,13 +18,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final prefs = await SharedPreferences.getInstance();
-  runApp(ReverseTalkApp(prefs: prefs));
+  final monetization = AdMobMonetization(prefs);
+  unawaited(monetization.start());
+  runApp(ReverseTalkApp(prefs: prefs, monetization: monetization));
 }
 
 class ReverseTalkApp extends StatefulWidget {
   const ReverseTalkApp({
     super.key,
     required this.prefs,
+    required this.monetization,
     this.engine,
     this.sharer,
     this.now,
@@ -29,6 +35,7 @@ class ReverseTalkApp extends StatefulWidget {
   });
 
   final SharedPreferences prefs;
+  final Monetization monetization;
 
   /// Test seams. Null means the real device implementation.
   final AudioEngine? engine;
@@ -68,6 +75,7 @@ class _ReverseTalkAppState extends State<ReverseTalkApp> {
         engine: _engine,
         sharer: widget.sharer ?? const SystemSharer(),
         stats: _stats,
+        monetization: widget.monetization,
         now: widget.now ?? DateTime.now,
         openSettings: widget.openSettings ?? AppSettings.openAppSettings,
         onToggleLanguage: _toggleLanguage,

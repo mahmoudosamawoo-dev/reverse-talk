@@ -3,9 +3,12 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../l10n/strings.dart';
 import '../models/phrases.dart';
+import '../services/ad_config.dart';
 import '../services/audio_engine.dart';
+import '../services/monetization.dart';
 import '../services/scoring_service.dart';
 import '../services/share_service.dart';
 import '../services/stats.dart';
@@ -19,6 +22,9 @@ enum Stage { record, imitate, result }
 /// Why the last action failed. Shown in place, never as a fake result.
 enum Problem { tooShort, micBusy, processFailed, playFailed, shareFailed }
 
+/// What the player picked in the Pro sheet.
+enum ProAction { buy, watchAd, restore, privacy }
+
 /// The whole app: record -> listen to it reversed & copy it -> compare.
 class GameScreen extends StatefulWidget {
   const GameScreen({
@@ -26,6 +32,7 @@ class GameScreen extends StatefulWidget {
     required this.engine,
     required this.sharer,
     required this.stats,
+    required this.monetization,
     required this.now,
     required this.openSettings,
     required this.onToggleLanguage,
@@ -35,6 +42,7 @@ class GameScreen extends StatefulWidget {
   final AudioEngine engine;
   final Sharer sharer;
   final Stats stats;
+  final Monetization monetization;
   final DateTime Function() now;
   final Future<void> Function() openSettings;
   final VoidCallback onToggleLanguage;
@@ -68,6 +76,8 @@ class _GameScreenState extends State<GameScreen> {
   double _speed = 1.0;
   Problem? _problem;
   final _shareKey = GlobalKey();
+  String _packId = 'everyday';
+  late bool _wasPro = widget.monetization.isPro;
 
   late final StreamSubscription<void> _finishedSub;
 
@@ -77,12 +87,28 @@ class _GameScreenState extends State<GameScreen> {
     _finishedSub = _engine.onPlaybackFinished.listen((_) {
       if (mounted) setState(() => _playing = null);
     });
+    widget.monetization.addListener(_onMonetization);
+  }
+
+  void _onMonetization() {
+    if (!mounted) return;
+    final m = widget.monetization;
+    if (m.isPro && !_wasPro) _toast(S.of(context).youArePro);
+    _wasPro = m.isPro;
+    setState(() {});
+  }
+
+  void _toast(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
     _finishedSub.cancel();
+    widget.monetization.removeListener(_onMonetization);
     _engine.stop();
     super.dispose();
   }
@@ -114,12 +140,107 @@ class _GameScreenState extends State<GameScreen> {
 
   void _suggest(S s) {
     HapticFeedback.selectionClick();
-    final list = phrasesFor(arabic: s.ar);
+    final list = _currentPack(s).phrases(arabic: s.ar);
     String next;
     do {
       next = list[_random.nextInt(list.length)];
     } while (next == _phrase && list.length > 1);
     setState(() => _phrase = next);
+  }
+
+  /// The chosen pack if it is still open in this language, else the free one.
+  PhrasePack _currentPack(S s) {
+    for (final p in packsFor(arabic: s.ar)) {
+      if (p.id == _packId && widget.monetization.isUnlocked(p)) return p;
+    }
+    return PhrasePack.freeEverydayPack();
+  }
+
+  Future<void> _openPacks(S s) async {
+    HapticFeedback.selectionClick();
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _PackSheet(
+        s: s,
+        monetization: widget.monetization,
+        currentId: _currentPack(s).id,
+      ),
+    );
+    if (!mounted || picked == null) return;
+    if (picked is PhrasePack) {
+      if (widget.monetization.isUnlocked(picked)) {
+        _usePack(s, picked);
+      } else {
+        await _openPro(s, pack: picked);
+      }
+    } else if (picked == ProAction.buy) {
+      await _openPro(s);
+    }
+  }
+
+  void _usePack(S s, PhrasePack pack) {
+    setState(() {
+      _packId = pack.id;
+      _phrase = null;
+    });
+    _suggest(s);
+  }
+
+  Future<void> _openPro(S s, {PhrasePack? pack}) async {
+    final m = widget.monetization;
+    final action = await showModalBottomSheet<ProAction>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _ProSheet(s: s, monetization: m, pack: pack),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case ProAction.buy:
+        if (!await m.buyPro() && mounted) _toast(s.storeUnavailable);
+      case ProAction.watchAd:
+        if (pack == null) return;
+        await _engine.stop();
+        final ok = await m.unlockWithAd(pack.id);
+        if (!mounted) return;
+        if (ok) {
+          _usePack(s, pack);
+          _toast(s.packUnlocked(pack.name(arabic: s.ar)));
+        } else {
+          _toast(s.noAdNow);
+        }
+      case ProAction.restore:
+        await m.restore();
+      case ProAction.privacy:
+        await launchUrl(Uri.parse(Links.privacyPolicy),
+            mode: LaunchMode.externalApplication);
+    }
+  }
+
+  /// Leaving a finished round is the only moment an interstitial may show.
+  Future<void> _newRound() async {
+    await _engine.stop();
+    await widget.monetization.roundFinished();
+    if (mounted) await _reset();
+  }
+
+  /// Sends the reversed take so a friend has to guess what was said.
+  Future<void> _sendRiddle(S s, BuildContext button) async {
+    final reversed = _reversed;
+    if (reversed == null) return;
+    HapticFeedback.selectionClick();
+    final box = button.findRenderObject() as RenderBox?;
+    try {
+      await widget.sharer.share(
+        files: [reversed],
+        text: s.riddleText(Links.store),
+        origin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _problem = Problem.shareFailed);
+    }
   }
 
   Future<void> _startRecording() async {
@@ -459,9 +580,23 @@ class _GameScreenState extends State<GameScreen> {
                         style: TextStyle(color: p.textSecondary, fontSize: 15)),
                   ),
                 )
-              : TextButton(
-                  onPressed: () => _suggest(s),
-                  child: Text(phrase == null ? s.suggest : s.another),
+              : Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: () => _suggest(s),
+                      child: Text(phrase == null ? s.suggest : s.another),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('pack-button'),
+                      onPressed: () => _openPacks(s),
+                      icon: const Icon(Icons.layers_outlined, size: 18),
+                      label: Text(_currentPack(s).name(arabic: s.ar)),
+                      style: TextButton.styleFrom(
+                          foregroundColor: p.textSecondary),
+                    ),
+                  ],
                 ),
         ),
         const Spacer(flex: 3),
@@ -501,6 +636,14 @@ class _GameScreenState extends State<GameScreen> {
               speed: _speed,
               label: _speed == 1.0 ? s.normalSpeed : s.slow,
               onTap: _toggleSpeed,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Builder(
+            builder: (button) => TextButton.icon(
+              onPressed: () => _sendRiddle(s, button),
+              icon: const Icon(Icons.quiz_outlined, size: 18),
+              label: Text(s.sendRiddle),
             ),
           ),
           const Spacer(),
@@ -587,7 +730,7 @@ class _GameScreenState extends State<GameScreen> {
               child: SizedBox(
                 height: 52,
                 child: FilledButton(
-                  onPressed: _reset,
+                  onPressed: _newRound,
                   style: FilledButton.styleFrom(
                     backgroundColor: p.ink,
                     foregroundColor: p.onInk,
@@ -669,6 +812,257 @@ class _SpeedChip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet to pick a phrase pack.
+class _PackSheet extends StatelessWidget {
+  const _PackSheet({
+    required this.s,
+    required this.monetization,
+    required this.currentId,
+  });
+
+  final S s;
+  final Monetization monetization;
+  final String currentId;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final packs = packsFor(arabic: s.ar);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 20),
+              child: Text(s.choosePack,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: p.text,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600)),
+            ),
+            ...packs.map((pack) {
+              final isActive = pack.id == currentId;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context, pack),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                        color: isActive ? p.record : p.border,
+                        width: isActive ? 2 : 1),
+                    backgroundColor:
+                        isActive ? p.record.withValues(alpha: 0.08) : null,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(pack.name(arabic: s.ar),
+                                style: TextStyle(
+                                    color: p.text,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                          if (pack.isPremium && !monetization.isPro)
+                            Icon(Icons.lock_outline,
+                                size: 16, color: p.textSecondary),
+                          if (!monetization.isPro &&
+                              monetization.unlockLeft(pack.id) != null)
+                            Padding(
+                              padding:
+                                  const EdgeInsetsDirectional.only(start: 8),
+                              child: Icon(Icons.hourglass_top,
+                                  size: 16, color: p.record),
+                            ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                            s.phraseCount(pack
+                                .phrases(arabic: s.ar)
+                                .length),
+                            style: TextStyle(
+                                color: p.textSecondary, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: OutlinedButton(
+                onPressed: monetization.isPro
+                    ? null
+                    : () => Navigator.pop(context, ProAction.buy),
+                child: Text(monetization.isPro
+                    ? s.youArePro
+                    : s.buyPro(monetization.proPrice)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet with Pro perks, purchase, and account options.
+class _ProSheet extends StatefulWidget {
+  const _ProSheet({
+    required this.s,
+    required this.monetization,
+    this.pack,
+  });
+
+  final S s;
+  final Monetization monetization;
+  final PhrasePack? pack;
+
+  @override
+  State<_ProSheet> createState() => _ProSheetState();
+}
+
+class _ProSheetState extends State<_ProSheet> {
+  late bool _isPro = widget.monetization.isPro;
+  late String? _price = widget.monetization.proPrice;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.monetization.addListener(_update);
+  }
+
+  void _update() => setState(() {
+    _isPro = widget.monetization.isPro;
+    _price = widget.monetization.proPrice;
+  });
+
+  @override
+  void dispose() {
+    widget.monetization.removeListener(_update);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final s = widget.s;
+    final pack = widget.pack;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 20),
+              child: Column(
+                children: [
+                  Text(s.goPro,
+                      style: TextStyle(
+                          color: p.text,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600)),
+                  if (!_isPro)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_price ?? '',
+                          style:
+                              TextStyle(color: p.textSecondary, fontSize: 14)),
+                    ),
+                ],
+              ),
+            ),
+            if (!_isPro) ...[
+              _Perk(title: s.perkNoAds),
+              _Perk(title: s.perkPacks),
+              _Perk(title: s.perkOnce),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, ProAction.buy),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.record,
+                    foregroundColor: p.onInk,
+                  ),
+                  child: Text(s.buyPro(_price)),
+                ),
+              ),
+            ],
+            if (pack != null && !_isPro)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: FilledButton.tonal(
+                  onPressed: () =>
+                      Navigator.pop(context, ProAction.watchAd),
+                  child: Text(s.watchToUnlock),
+                ),
+              ),
+            if (_isPro)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(s.youArePro,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: p.record,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600)),
+              ),
+            Divider(color: p.border),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(context, ProAction.restore),
+              child: Text(s.restore),
+            ),
+            if (Links.privacyPolicy.isNotEmpty)
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(context, ProAction.privacy),
+                child: Text(s.privacy),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Perk extends StatelessWidget {
+  const _Perk({required this.title});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle, color: p.record, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(title,
+                style: TextStyle(
+                    color: p.text,
+                    fontSize: 15)),
+          ),
+        ],
       ),
     );
   }

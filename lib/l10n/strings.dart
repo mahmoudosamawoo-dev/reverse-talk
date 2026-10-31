@@ -87,4 +87,41 @@ class S {
       'Turn on microphone access for Reverse Talk in Settings to record.');
   String get openSettings => _t('افتح الإعدادات', 'Open Settings');
   String get notNow => _t('مش دلوقتي', 'Not now');
+
+  // Phrase packs
+  String get choosePack => _t('اختار باقة', 'Choose a pack');
+  String phraseCount(int n) => ar
+      ? (n >= 3 && n <= 10 ? '$n جمل' : '$n جملة')
+      : '$n phrases';
+  String locked(String name) => _t('$name، مقفولة', '$name, locked');
+  String packUnlocked(String name) =>
+      _t('«$name» مفتوحة لمدة ساعة', '$name is unlocked for an hour');
+
+  // Pro
+  String get goPro => _t('بالعكس برو', 'Reverse Talk Pro');
+  String get perkNoAds => _t('من غير إعلانات', 'No ads');
+  String get perkPacks => _t('كل باقات الجمل', 'Every phrase pack');
+  String get perkOnce =>
+      _t('تدفع مرة واحدة وتفضل معاك', 'Pay once, keep it for good');
+  String buyPro(String? price) => price == null
+      ? _t('اشترِ برو', 'Get Pro')
+      : _t('اشترِ برو · $price', 'Get Pro · $price');
+  String get watchToUnlock => _t('شوف إعلان وافتح الباقة دي ساعة',
+      'Watch an ad to unlock this pack for an hour');
+  String get restore => _t('استرجع مشترياتك', 'Restore purchase');
+  String get privacy => _t('سياسة الخصوصية', 'Privacy policy');
+  String get youArePro => _t('إنت برو، شكرًا!', "You're Pro. Thank you!");
+  String get storeUnavailable =>
+      _t('المتجر مش متاح دلوقتي', "The store isn't available right now");
+  String get noAdNow => _t('مفيش إعلان جاهز دلوقتي، جرّب كمان شوية',
+      'No ad is ready yet, try again in a moment');
+
+  // Voice riddle
+  String get sendRiddle => _t('ابعتها فزورة', 'Send as a riddle');
+  String riddleText(String storeLink) {
+    final base = _t(
+        'فزورة صوتية: قلت جملة واتقلبت بالعكس. تقدر تعرف قلت إيه؟ قلّدها على بالعكس واعدلها.',
+        'Voice riddle: I said something and flipped it backwards. Can you tell what it was? Copy it in Reverse Talk to flip it back.');
+    return storeLink.isEmpty ? base : '$base\n$storeLink';
+  }
 }

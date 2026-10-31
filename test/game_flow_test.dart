@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reverse_talk/main.dart';
 import 'package:reverse_talk/models/phrases.dart';
 import 'package:reverse_talk/services/audio_engine.dart';
+import 'package:reverse_talk/services/monetization.dart';
 import 'package:reverse_talk/services/scoring_service.dart';
 import 'package:reverse_talk/services/share_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,6 +58,32 @@ class FakeSharer implements Sharer {
   }
 }
 
+class FakeMonetization extends Monetization {
+  FakeMonetization(super.prefs, {super.now});
+
+  int interstitials = 0;
+  bool rewardAvailable = true;
+  bool storeOpens = true;
+  int buys = 0;
+
+  @override
+  String? get proPrice => 'EGP 149.99';
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> showInterstitial() async => interstitials++;
+  @override
+  Future<bool> showRewarded() async => rewardAvailable;
+  @override
+  Future<bool> buyPro() async {
+    buys++;
+    return storeOpens;
+  }
+
+  @override
+  Future<void> restore() async {}
+}
+
 final recordButton = find.byKey(const ValueKey('record-button'));
 
 class Harness {
@@ -65,6 +92,7 @@ class Harness {
   final SharedPreferences prefs;
   final engine = FakeEngine();
   final sharer = FakeSharer();
+  late final money = FakeMonetization(prefs, now: () => clock);
   int settingsOpened = 0;
   DateTime clock = DateTime(2026);
 
@@ -77,6 +105,7 @@ class Harness {
   Widget app() => ReverseTalkApp(
         key: UniqueKey(),
         prefs: prefs,
+        monetization: money,
         engine: engine,
         sharer: sharer,
         now: () => clock,
@@ -225,4 +254,82 @@ void main() {
     expect(h.settingsOpened, 1);
   });
 
+
+  Future<void> playRound(Harness h, WidgetTester t) async {
+    await h.record(t, const Duration(seconds: 2));
+    await h.record(t, const Duration(seconds: 2));
+    await t.tap(find.text('جولة جديدة'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('free players see an interstitial every third round only',
+      (t) async {
+    final h = await Harness.create();
+    await t.pumpWidget(h.app());
+    await playRound(h, t);
+    await playRound(h, t);
+    expect(h.money.interstitials, 0);
+    await playRound(h, t);
+    expect(h.money.interstitials, 1);
+  });
+
+  testWidgets('Pro players never see interstitials', (t) async {
+    final h = await Harness.create(extra: {'pro': true});
+    await t.pumpWidget(h.app());
+    for (var i = 0; i < 3; i++) {
+      await playRound(h, t);
+    }
+    expect(h.money.interstitials, 0);
+  });
+
+  testWidgets('riddle shares only the reversed take', (t) async {
+    final h = await Harness.create();
+    await t.pumpWidget(h.app());
+    await h.record(t, const Duration(seconds: 2));
+    await t.tap(find.text('ابعتها فزورة'));
+    await t.pump();
+    expect(h.sharer.files, ['take0.wav.rev']);
+    expect(h.sharer.text, contains('فزورة'));
+  });
+
+  testWidgets('locked pack opens Pro; rewarded ad unlocks it for an hour',
+      (t) async {
+    final h = await Harness.create();
+    await t.pumpWidget(h.app());
+    await t.tap(find.byKey(const ValueKey('pack-button')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('أمثال شعبية'));
+    await t.pumpAndSettle();
+    expect(find.text('بالعكس برو'), findsOneWidget);
+    await t.tap(find.text('شوف إعلان وافتح الباقة دي ساعة'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('أمثال شعبية'), findsWidgets);
+    final shown = phrasesFor(arabic: true, pack: 'proverbs')
+        .where((p) => find.text('«$p»').evaluate().isNotEmpty);
+    expect(shown.length, 1);
+
+    h.clock = h.clock.add(const Duration(hours: 1, minutes: 1));
+    expect(h.money.unlockLeft('proverbs'), isNull);
+  });
+
+  testWidgets('buy button calls the store', (t) async {
+    final h = await Harness.create();
+    await t.pumpWidget(h.app());
+    await t.tap(find.byKey(const ValueKey('pack-button')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('اشترِ برو · EGP 149.99').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('اشترِ برو · EGP 149.99').last);
+    await t.pumpAndSettle();
+    expect(h.money.buys, 1);
+  });
+
+  testWidgets('granting Pro unlocks every pack', (t) async {
+    final h = await Harness.create();
+    await h.money.grantPro();
+    for (final p in phrasePacks) {
+      expect(h.money.isUnlocked(p), isTrue);
+    }
+    expect(h.prefs.getBool('pro'), isTrue);
+  });
 }
