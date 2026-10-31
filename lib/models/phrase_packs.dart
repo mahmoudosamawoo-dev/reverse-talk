@@ -21,6 +21,12 @@ class PhrasePack {
 
   List<String> phrases({required bool arabic}) => arabic ? phrasesAr : phrasesEn;
   String name({required bool arabic}) => arabic ? nameAr : nameEn;
+
+  /// Get the free everyday pack (always available).
+  static PhrasePack freeEverydayPack() => phrasePacks.firstWhere((p) => p.id == 'everyday');
+
+  /// Get all premium packs (require Pro).
+  static List<PhrasePack> getPremiumPacks() => phrasePacks.where((p) => p.isPremium).toList();
 }
 
 /// All phrase packs, free and premium.
