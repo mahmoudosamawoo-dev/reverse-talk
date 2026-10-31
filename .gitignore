@@ -49,3 +49,10 @@ app.*.map.json
 
 # Gradle build output
 /android/build/
+
+# Splash screen generated assets (flutter_native_splash)
+/android/app/src/main/res/drawable*/
+/android/app/src/main/res/values*/
+/ios/Runner/Assets.xcassets/LaunchImage.imageset/
+/ios/Runner/Assets.xcassets/BrandingImage.imageset/
+/web/splash/

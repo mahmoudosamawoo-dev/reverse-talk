@@ -22,9 +22,13 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_native_splash: ^2.4.8
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/
   fonts:
     - family: Cairo
       fonts:
@@ -34,3 +38,23 @@ flutter:
           weight: 500
         - asset: assets/fonts/Cairo-SemiBold.ttf
           weight: 600
+
+flutter_native_splash:
+  color: "#FAFAFA"
+  color_dark: "#0A0A0A"
+  image: assets/images/splash_icon.png
+  image_dark: assets/images/splash_icon_dark.png
+  android_12:
+    color: "#FAFAFA"
+    color_dark: "#0A0A0A"
+    image: assets/images/splash_android12.png
+    image_dark: assets/images/splash_android12_dark.png
+
+flutter_launcher_icons:
+  ios: true
+  android: true
+  image_path: assets/images/app_icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: "#DC2626"
+  adaptive_icon_foreground: assets/images/app_icon_foreground.png
+  adaptive_icon_monochrome: assets/images/app_icon_foreground.png
