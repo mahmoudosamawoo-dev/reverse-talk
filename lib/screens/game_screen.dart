@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +14,7 @@ import '../services/audio_engine.dart';
 import '../services/monetization.dart';
 import '../services/scoring_service.dart';
 import '../services/share_service.dart';
+import '../services/voice_effects.dart';
 import '../services/stats.dart';
 import '../theme/app_theme.dart';
 import '../widgets/play_row.dart';
@@ -77,6 +81,7 @@ class _GameScreenState extends State<GameScreen> {
   Problem? _problem;
   final _shareKey = GlobalKey();
   String _packId = 'everyday';
+  
   late bool _wasPro = widget.monetization.isPro;
 
   late final StreamSubscription<void> _finishedSub;
@@ -227,6 +232,24 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   /// Sends the reversed take so a friend has to guess what was said.
+  Future<void> _applyEffect(S s, String effectName, Uint8List Function(Uint8List) effect) async {
+    final reversed = _reversed;
+    if (reversed == null) return;
+    HapticFeedback.selectionClick();
+    try {
+      final wav = await File(reversed).readAsBytes();
+      final effected = effect(wav);
+      final effDir = await getTemporaryDirectory();
+      final effPath = '${effDir.path}/effect_${DateTime.now().millisecondsSinceEpoch}.wav';
+      await File(effPath).writeAsBytes(effected);
+      if (!mounted) return;
+      setState(() => _reversed = effPath);
+      _toast(s.effectApplied(effectName));
+    } catch (_) {
+      if (mounted) _toast(s.processFailed);
+    }
+  }
+
   Future<void> _sendRiddle(S s, BuildContext button) async {
     final reversed = _reversed;
     if (reversed == null) return;
@@ -720,6 +743,44 @@ class _GameScreenState extends State<GameScreen> {
           isPlaying: isPlaying(_reconstructed),
           onTap: () => _toggle(_reconstructed),
         ),
+        if (widget.monetization.isPro)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                _EffectChip(
+                  label: s.effectRobot,
+                  onTap: () => _applyEffect(s, 'robot', VoiceEffects.robot),
+                ),
+                _EffectChip(
+                  label: s.effectChipmunk,
+                  onTap: () => _applyEffect(s, 'chipmunk', VoiceEffects.chipmunk),
+                ),
+                _EffectChip(
+                  label: s.effectDeep,
+                  onTap: () => _applyEffect(s, 'deep', VoiceEffects.deep),
+                ),
+                _EffectChip(
+                  label: s.effectEcho,
+                  onTap: () => _applyEffect(s, 'echo', VoiceEffects.echo),
+                ),
+                _EffectChip(
+                  label: s.effectSlowMo,
+                  onTap: () => _applyEffect(s, 'slow-mo', VoiceEffects.slowMo),
+                ),
+              ],
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text('🔒 ' + s.effects,
+                style: TextStyle(
+                    color: p.textSecondary, fontSize: 13, fontStyle: FontStyle.italic)),
+          ),
         SizedBox(
           height: 44,
           child: _problem == null ? null : Center(child: _notice(p, s)),
@@ -876,7 +937,7 @@ class _PackSheet extends StatelessWidget {
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600)),
                           ),
-                          if (pack.isPremium && !monetization.isPro)
+                          if (!monetization.isUnlocked(pack))
                             Icon(Icons.lock_outline,
                                 size: 16, color: p.textSecondary),
                           if (!monetization.isPro &&
@@ -992,7 +1053,17 @@ class _ProSheetState extends State<_ProSheet> {
             if (!_isPro) ...[
               _Perk(title: s.perkNoAds),
               _Perk(title: s.perkPacks),
-              _Perk(title: s.perkOnce),
+              _Perk(title: s.perkEffects),
+              const SizedBox(height: 20),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(s.perkOnce,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: AppPalette.of(context).textSecondary,
+                        fontSize: 13,
+                        fontStyle: FontStyle.italic)),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: FilledButton(
@@ -1063,6 +1134,37 @@ class _Perk extends StatelessWidget {
                     fontSize: 15)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _EffectChip extends StatelessWidget {
+  const _EffectChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: p.surface,
+          border: Border.all(color: p.border),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: p.text,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'screens/game_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'services/admob_monetization.dart';
 import 'services/audio_engine.dart';
 import 'services/audio_manager.dart';
@@ -49,15 +50,28 @@ class ReverseTalkApp extends StatefulWidget {
 
 class _ReverseTalkAppState extends State<ReverseTalkApp> {
   static const _langKey = 'lang';
+  static const _onboardedKey = 'onboarded';
 
-  late String _lang = widget.prefs.getString(_langKey) ??
-      (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
   late final Stats _stats = Stats(widget.prefs);
   late final AudioEngine _engine = widget.engine ?? AudioManager();
+  late String _lang;
+  bool _onboarded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lang = widget.prefs.getString(_langKey) ??
+        (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
+    _onboarded = widget.prefs.getBool(_onboardedKey) ?? false;
+  }
 
   void _toggleLanguage() {
     setState(() => _lang = _lang == 'ar' ? 'en' : 'ar');
     widget.prefs.setString(_langKey, _lang);
+  }
+
+  void _completeOnboarding() {
+    setState(() => _onboarded = true);
   }
 
   @override
@@ -71,15 +85,20 @@ class _ReverseTalkAppState extends State<ReverseTalkApp> {
       locale: Locale(_lang),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: GameScreen(
-        engine: _engine,
-        sharer: widget.sharer ?? const SystemSharer(),
-        stats: _stats,
-        monetization: widget.monetization,
-        now: widget.now ?? DateTime.now,
-        openSettings: widget.openSettings ?? AppSettings.openAppSettings,
-        onToggleLanguage: _toggleLanguage,
-      ),
+      home: _onboarded
+          ? GameScreen(
+              engine: _engine,
+              sharer: widget.sharer ?? const SystemSharer(),
+              stats: _stats,
+              monetization: widget.monetization,
+              now: widget.now ?? DateTime.now,
+              openSettings: widget.openSettings ?? AppSettings.openAppSettings,
+              onToggleLanguage: _toggleLanguage,
+            )
+          : OnboardingScreen(
+              prefs: widget.prefs,
+              onComplete: _completeOnboarding,
+            ),
     );
   }
 }

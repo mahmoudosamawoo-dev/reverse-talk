@@ -98,7 +98,8 @@ class Harness {
 
   static Future<Harness> create(
       {String lang = 'ar', Map<String, Object> extra = const {}}) async {
-    SharedPreferences.setMockInitialValues({'lang': lang, ...extra});
+    SharedPreferences.setMockInitialValues(
+        {'lang': lang, 'onboarded': true, ...extra});
     return Harness(await SharedPreferences.getInstance());
   }
 

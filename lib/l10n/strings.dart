@@ -88,6 +88,22 @@ class S {
   String get openSettings => _t('افتح الإعدادات', 'Open Settings');
   String get notNow => _t('مش دلوقتي', 'Not now');
 
+  // Onboarding
+  String get onboard1Title => _t('قول جملة', 'Say a phrase');
+  String get onboard1Body => _t(
+      'سجّل جملة بصوتك. التطبيق هيقلبها بالعكس في ثانية.',
+      'Record a phrase in your voice. The app will reverse it instantly.');
+  String get onboard2Title => _t('اسمع وقلّد', 'Listen and copy');
+  String get onboard2Body => _t(
+      'اسمع الصوت المعكوس وحاول تقلّده بالظبط.',
+      'Listen to the reversed audio and try to copy it exactly.');
+  String get onboard3Title => _t('شوف النتيجة', 'See your score');
+  String get onboard3Body => _t(
+      'التطبيق هيعدّل تقليدك ويشوف قد إيه قربت من الأصلي.',
+      'The app will flip your copy back and score how close you got.');
+  String get next => _t('التالي', 'Next');
+  String get letsGo => _t('يلا بينا', "Let's go");
+
   // Phrase packs
   String get choosePack => _t('اختار باقة', 'Choose a pack');
   String phraseCount(int n) => ar
@@ -99,10 +115,11 @@ class S {
 
   // Pro
   String get goPro => _t('بالعكس برو', 'Reverse Talk Pro');
-  String get perkNoAds => _t('من غير إعلانات', 'No ads');
-  String get perkPacks => _t('كل باقات الجمل', 'Every phrase pack');
+  String get perkNoAds => _t('🚫 من غير إعلانات', '🚫 No ads');
+  String get perkPacks => _t('📦 كل باقات الجمل', '📦 Every phrase pack');
+  String get perkEffects => _t('🎙️ مؤثرات صوتية (روبوت، صدى، عميق)', '🎙️ Voice effects');
   String get perkOnce =>
-      _t('تدفع مرة واحدة وتفضل معاك', 'Pay once, keep it for good');
+      _t('تدفع مرة واحدة وتفضل معاك للأبد', 'Pay once, yours forever');
   String buyPro(String? price) => price == null
       ? _t('اشترِ برو', 'Get Pro')
       : _t('اشترِ برو · $price', 'Get Pro · $price');
@@ -110,11 +127,24 @@ class S {
       'Watch an ad to unlock this pack for an hour');
   String get restore => _t('استرجع مشترياتك', 'Restore purchase');
   String get privacy => _t('سياسة الخصوصية', 'Privacy policy');
-  String get youArePro => _t('إنت برو، شكرًا!', "You're Pro. Thank you!");
+  String get youArePro => _t('🎉 إنت برو، شكرًا!', "🎉 You're Pro. Thank you!");
   String get storeUnavailable =>
       _t('المتجر مش متاح دلوقتي', "The store isn't available right now");
   String get noAdNow => _t('مفيش إعلان جاهز دلوقتي، جرّب كمان شوية',
       'No ad is ready yet, try again in a moment');
+
+  // Voice effects
+  String get effects => _t('مؤثرات', 'Effects');
+  String get effectRobot => _t('🤖 روبوت', '🤖 Robot');
+  String get effectChipmunk => _t('🐿️ سنجاب', '🐿️ Chipmunk');
+  String get effectDeep => _t('🎙️ عميق', '🎙️ Deep');
+  String get effectEcho => _t('🔊 صدى', '🔊 Echo');
+  String get effectSlowMo => _t('🐌 بطيء', '🐌 Slow-mo');
+  String effectApplied(String name) =>
+      _t('مؤثر $name اتطبّق', '$name effect applied');
+  String get export => _t('حفظ', 'Export');
+  String get exported => _t('اتحفظ التسجيل', 'Recording exported');
+  String get exportFailed => _t('ما قدرناش نحفظ', 'Export failed');
 
   // Voice riddle
   String get sendRiddle => _t('ابعتها فزورة', 'Send as a riddle');
