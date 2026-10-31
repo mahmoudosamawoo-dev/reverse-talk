@@ -603,26 +603,49 @@ class _GameScreenState extends State<GameScreen> {
                         style: TextStyle(color: p.textSecondary, fontSize: 15)),
                   ),
                 )
-              : Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextButton(
-                      onPressed: () => _suggest(s),
-                      child: Text(phrase == null ? s.suggest : s.another),
-                    ),
-                    TextButton.icon(
-                      key: const ValueKey('pack-button'),
-                      onPressed: () => _openPacks(s),
-                      icon: const Icon(Icons.layers_outlined, size: 18),
-                      label: Text(_currentPack(s).name(arabic: s.ar)),
-                      style: TextButton.styleFrom(
-                          foregroundColor: p.textSecondary),
-                    ),
-                  ],
+              : Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    children: [
+                      FilledButton.tonal(
+                        onPressed: () => _suggest(s),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.surface,
+                          foregroundColor: p.text,
+                          side: BorderSide(color: p.border),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                        ),
+                        child: Text(phrase == null ? s.suggest : s.another),
+                      ),
+                      FilledButton.tonal(
+                        key: const ValueKey('pack-button'),
+                        onPressed: () => _openPacks(s),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.surface,
+                          foregroundColor: p.text,
+                          side: BorderSide(color: p.border),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.layers_outlined,
+                                size: 18, color: p.textSecondary),
+                            const SizedBox(width: 6),
+                            Text(_currentPack(s).name(arabic: s.ar)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
         ),
-        const Spacer(flex: 3),
+        const Spacer(flex: 2),
         _recorder(p, s, idle: s.record),
         SizedBox(
           height: 24,
@@ -777,9 +800,30 @@ class _GameScreenState extends State<GameScreen> {
         else
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text('🔒 ' + s.effects,
-                style: TextStyle(
-                    color: p.textSecondary, fontSize: 13, fontStyle: FontStyle.italic)),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.record.withValues(alpha: 0.08),
+                border: Border.all(color: p.record.withValues(alpha: 0.3)),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_outline, color: p.record, size: 16),
+                  const SizedBox(width: 6),
+                  Text(s.effects,
+                      style: TextStyle(
+                          color: p.record,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500)),
+                  const SizedBox(width: 4),
+                  Text('(${s.goPro})',
+                      style: TextStyle(
+                          color: p.textSecondary, fontSize: 12, fontStyle: FontStyle.italic)),
+                ],
+              ),
+            ),
           ),
         SizedBox(
           height: 44,
