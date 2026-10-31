@@ -1,0 +1,56 @@
+# Privacy Policy — بالعكس (Reverse Talk)
+
+**Last Updated:** November 1, 2026
+
+## Information We Collect
+
+**Audio Recordings:**
+Your voice is recorded only on your device. It is never uploaded to our servers or shared with third parties. The recording is deleted at the end of each challenge.
+
+**Game Statistics:**
+Your round count and best score are stored locally on your device only, using encrypted local storage (SharedPreferences). These are never sent to us.
+
+**Device Information (for ads only):**
+- Country/region (for ad targeting)
+- Device model and OS version
+- Approximate location (if you allow it)
+
+This information is sent to Google AdMob, not to us. See Google's privacy policy.
+
+## Third Parties
+
+**Google AdMob (Advertising):**
+We use AdMob to show ads. AdMob may collect advertising ID, device information, and approximate location to show relevant ads.
+- Privacy Policy: https://policies.google.com/privacy
+- Opt out of personalized ads: Settings → Google → Manage your Google Account → Data & Privacy
+
+**Apple App Store / Google Play (Billing):**
+All In-App Purchases are processed by Apple or Google. We never see your payment method or card details. We only receive notification that a purchase was successful.
+
+**App Tracking Transparency (iOS only):**
+If you grant permission, your Advertising ID (IDFA) may be shared with advertisers for personalized ads. You control this in Settings → Privacy → Tracking.
+
+## What We Don't Do
+- We do not build user profiles or IDs.
+- We do not require account creation or login.
+- We do not sell, trade, or rent your data.
+- We do not use your audio for training, ML, or any purpose except during your session.
+- We do not track you across other apps or websites.
+
+## Your Rights
+
+**Delete Your Data:**
+Uninstall the app. All local data is deleted.
+
+**Opt Out of Ads:**
+- iOS: Settings → Privacy → Tracking → toggle Reverse Talk off
+- Android: Settings → Google → Manage your Google Account → Data & Privacy
+
+**GDPR / Privacy Requests:**
+If you are in the EU, EEA, or California, you have rights to access, correct, or delete your data. Contact: [your email]
+
+## Changes
+We may update this policy. We will notify you by posting the new policy in the app.
+
+---
+**Language:** This policy is provided in English. If there are conflicts with translations, the English version prevails.
