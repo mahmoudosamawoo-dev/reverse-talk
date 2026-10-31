@@ -1,36 +1,77 @@
+import 'dart:ui';
+import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'screens/home_screen.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'screens/game_screen.dart';
+import 'services/audio_engine.dart';
+import 'services/audio_manager.dart';
+import 'services/share_service.dart';
+import 'services/stats.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-
-  runApp(const ReverseTalkApp());
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  final prefs = await SharedPreferences.getInstance();
+  runApp(ReverseTalkApp(prefs: prefs));
 }
 
-class ReverseTalkApp extends StatelessWidget {
-  const ReverseTalkApp({super.key});
+class ReverseTalkApp extends StatefulWidget {
+  const ReverseTalkApp({
+    super.key,
+    required this.prefs,
+    this.engine,
+    this.sharer,
+    this.now,
+    this.openSettings,
+  });
+
+  final SharedPreferences prefs;
+
+  /// Test seams. Null means the real device implementation.
+  final AudioEngine? engine;
+  final Sharer? sharer;
+  final DateTime Function()? now;
+  final Future<void> Function()? openSettings;
+
+  @override
+  State<ReverseTalkApp> createState() => _ReverseTalkAppState();
+}
+
+class _ReverseTalkAppState extends State<ReverseTalkApp> {
+  static const _langKey = 'lang';
+
+  late String _lang = widget.prefs.getString(_langKey) ??
+      (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
+  late final Stats _stats = Stats(widget.prefs);
+  late final AudioEngine _engine = widget.engine ?? AudioManager();
+
+  void _toggleLanguage() {
+    setState(() => _lang = _lang == 'ar' ? 'en' : 'ar');
+    widget.prefs.setString(_langKey, _lang);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'بالعكس',
+      onGenerateTitle: (_) => _lang == 'ar' ? 'بالعكس' : 'Reverse Talk',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.light,
+      themeMode: ThemeMode.system,
       theme: AppStyles.lightTheme,
-      darkTheme: AppStyles.lightTheme,
-      builder: (context, child) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: child ?? const SizedBox(),
-        );
-      },
-      home: const HomeScreen(),
+      darkTheme: AppStyles.darkTheme,
+      locale: Locale(_lang),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: GameScreen(
+        engine: _engine,
+        sharer: widget.sharer ?? const SystemSharer(),
+        stats: _stats,
+        now: widget.now ?? DateTime.now,
+        openSettings: widget.openSettings ?? AppSettings.openAppSettings,
+        onToggleLanguage: _toggleLanguage,
+      ),
     );
   }
 }

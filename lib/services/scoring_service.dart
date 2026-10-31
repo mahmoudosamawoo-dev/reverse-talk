@@ -2,154 +2,89 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-class ScoreResult {
-  final int percentage; // 0 to 100
-  final String title;
-  final String comment;
-  final String emoji;
-  final bool isWin;
+enum Grade { genius, great, close, far }
 
-  const ScoreResult({
-    required this.percentage,
-    required this.title,
-    required this.comment,
-    required this.emoji,
-    required this.isWin,
-  });
+class ScoreResult {
+  final int percentage;
+  final Grade grade;
+  const ScoreResult({required this.percentage, required this.grade});
 }
 
+/// Compares the loudness envelope and length of two 16-bit mono WAV files.
+/// Throws instead of inventing a score when the audio can't be read.
 class ScoringService {
-  /// Compares the original WAV file and the reconstructed WAV file.
+  static const _buckets = 40;
+
   static Future<ScoreResult> calculateScore({
     required String originalPath,
     required String reconstructedPath,
   }) async {
-    try {
-      final origFile = File(originalPath);
-      final reconFile = File(reconstructedPath);
-
-      if (!await origFile.exists() || !await reconFile.exists()) {
-        return _fallbackResult(75);
-      }
-
-      final origBytes = await origFile.readAsBytes();
-      final reconBytes = await reconFile.readAsBytes();
-
-      final origRms = _extractEnvelope(origBytes, 40);
-      final reconRms = _extractEnvelope(reconBytes, 40);
-
-      if (origRms.isEmpty || reconRms.isEmpty) {
-        return _fallbackResult(70);
-      }
-
-      // Calculate duration match (penalty if durations differ drastically)
-      final origDuration = origBytes.length;
-      final reconDuration = reconBytes.length;
-      final durationRatio = min(origDuration, reconDuration) / max(origDuration, reconDuration);
-      final durationScore = (durationRatio * 100).clamp(0.0, 100.0);
-
-      // Calculate correlation of the energy envelopes
-      final envelopeSimilarity = _calculateCorrelation(origRms, reconRms);
-      final envelopeScore = ((envelopeSimilarity + 1) / 2.0 * 100).clamp(0.0, 100.0);
-
-      // Weighted score
-      final rawScore = (envelopeScore * 0.65 + durationScore * 0.35);
-      // Give a slight friendly boost so it's fun and not punishing
-      final finalScore = (rawScore * 0.85 + 15).clamp(25.0, 98.0).round();
-
-      return _evaluateScore(finalScore);
-    } catch (e) {
-      return _fallbackResult(72);
-    }
+    final a = await File(originalPath).readAsBytes();
+    final b = await File(reconstructedPath).readAsBytes();
+    return scoreBytes(a, b);
   }
 
-  static List<double> _extractEnvelope(Uint8List wavBytes, int numBuckets) {
-    if (wavBytes.length <= 44) return [];
-    final byteData = ByteData.sublistView(wavBytes);
-    final dataSize = wavBytes.length - 44;
-    final totalSamples = dataSize ~/ 2;
+  static ScoreResult scoreBytes(Uint8List original, Uint8List reconstructed) {
+    final origEnv = _envelope(original);
+    final reconEnv = _envelope(reconstructed);
+    if (origEnv.isEmpty || reconEnv.isEmpty) {
+      throw const FormatException('Recording too short to score');
+    }
 
-    if (totalSamples < numBuckets) return [];
+    final durationRatio = min(original.length, reconstructed.length) /
+        max(original.length, reconstructed.length);
+    final durationScore = (durationRatio * 100).clamp(0.0, 100.0);
 
-    final samplesPerBucket = totalSamples ~/ numBuckets;
-    final result = <double>[];
+    final corr = _correlation(origEnv, reconEnv);
+    final envelopeScore = ((corr + 1) / 2 * 100).clamp(0.0, 100.0);
 
-    for (int b = 0; b < numBuckets; b++) {
-      double sumSquares = 0;
-      final start = 44 + (b * samplesPerBucket * 2);
+    final raw = envelopeScore * 0.65 + durationScore * 0.35;
+    // Product choice: a gentle floor/boost keeps the party game encouraging.
+    final pct = (raw * 0.85 + 15).clamp(25.0, 98.0).round();
+    return ScoreResult(percentage: pct, grade: gradeFor(pct));
+  }
 
-      for (int i = 0; i < samplesPerBucket; i++) {
-        final idx = start + (i * 2);
-        if (idx + 1 < wavBytes.length) {
-          final sample = byteData.getInt16(idx, Endian.little);
-          sumSquares += (sample / 32768.0) * (sample / 32768.0);
+  static Grade gradeFor(int pct) {
+    if (pct >= 88) return Grade.genius;
+    if (pct >= 70) return Grade.great;
+    if (pct >= 50) return Grade.close;
+    return Grade.far;
+  }
+
+  static List<double> _envelope(Uint8List wav) {
+    if (wav.length <= 44) return const [];
+    final data = ByteData.sublistView(wav);
+    final totalSamples = (wav.length - 44) ~/ 2;
+    if (totalSamples < _buckets) return const [];
+    final perBucket = totalSamples ~/ _buckets;
+    final out = <double>[];
+    for (var b = 0; b < _buckets; b++) {
+      var sum = 0.0;
+      final start = 44 + b * perBucket * 2;
+      for (var i = 0; i < perBucket; i++) {
+        final idx = start + i * 2;
+        if (idx + 1 < wav.length) {
+          final s = data.getInt16(idx, Endian.little) / 32768.0;
+          sum += s * s;
         }
       }
-
-      final rms = sqrt(sumSquares / samplesPerBucket);
-      result.add(rms);
+      out.add(sqrt(sum / perBucket));
     }
-
-    return result;
+    return out;
   }
 
-  static double _calculateCorrelation(List<double> x, List<double> y) {
+  static double _correlation(List<double> x, List<double> y) {
     final n = min(x.length, y.length);
-    if (n == 0) return 0.0;
-
-    double sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
-    for (int i = 0; i < n; i++) {
-      sumX += x[i];
-      sumY += y[i];
-      sumXY += x[i] * y[i];
-      sumX2 += x[i] * x[i];
-      sumY2 += y[i] * y[i];
+    var sx = 0.0, sy = 0.0, sxy = 0.0, sx2 = 0.0, sy2 = 0.0;
+    for (var i = 0; i < n; i++) {
+      sx += x[i];
+      sy += y[i];
+      sxy += x[i] * y[i];
+      sx2 += x[i] * x[i];
+      sy2 += y[i] * y[i];
     }
-
-    final numerator = (n * sumXY) - (sumX * sumY);
-    final denominator = sqrt(((n * sumX2) - (sumX * sumX)) * ((n * sumY2) - (sumY * sumY)));
-
-    if (denominator == 0) return 0.5;
-    return (numerator / denominator).clamp(-1.0, 1.0);
-  }
-
-  static ScoreResult _evaluateScore(int score) {
-    if (score >= 88) {
-      return ScoreResult(
-        percentage: score,
-        title: 'عبقري الطلاسم! 👑',
-        comment: 'أداء أسطوري! رجعت الجملة واضحة ومفهومة بنسبة خيالية!',
-        emoji: '🔥🎉',
-        isWin: true,
-      );
-    } else if (score >= 70) {
-      return ScoreResult(
-        percentage: score,
-        title: 'حريف جداً! 👏',
-        comment: 'كلامك قريب جداً من الأصلي، كل الحروف مظبوطة مع نبرة خفيفة!',
-        emoji: '⚡️😎',
-        isWin: true,
-      );
-    } else if (score >= 50) {
-      return ScoreResult(
-        percentage: score,
-        title: 'محاولة جامدة! 👌',
-        comment: 'مفهومة نوعاً ما بس النغمة كانت محتاجة تركيز أكتر.',
-        emoji: '🤔✨',
-        isWin: false,
-      );
-    } else {
-      return ScoreResult(
-        percentage: score,
-        title: 'طلاسم فرعونية! 🗿',
-        comment: 'الصوت طلع فضائي خالص! اسمع ببطء وحاول تاني هتعملها.',
-        emoji: '😂🛸',
-        isWin: false,
-      );
-    }
-  }
-
-  static ScoreResult _fallbackResult(int score) {
-    return _evaluateScore(score);
+    final den = sqrt((n * sx2 - sx * sx) * (n * sy2 - sy * sy));
+    if (den == 0) return 0.5;
+    return ((n * sxy - sx * sy) / den).clamp(-1.0, 1.0);
   }
 }
