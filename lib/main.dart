@@ -19,9 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final prefs = await SharedPreferences.getInstance();
-  final monetization = AdMobMonetization(prefs);
-  unawaited(monetization.start());
-  runApp(ReverseTalkApp(prefs: prefs, monetization: monetization));
+  runApp(ReverseTalkApp(prefs: prefs, monetization: AdMobMonetization(prefs)));
 }
 
 class ReverseTalkApp extends StatefulWidget {
@@ -52,17 +50,18 @@ class _ReverseTalkAppState extends State<ReverseTalkApp> {
   static const _langKey = 'lang';
   static const _onboardedKey = 'onboarded';
 
+  late String _lang = widget.prefs.getString(_langKey) ??
+      (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
   late final Stats _stats = Stats(widget.prefs);
   late final AudioEngine _engine = widget.engine ?? AudioManager();
-  late String _lang;
-  bool _onboarded = false;
+  late bool _onboarded = widget.prefs.getBool(_onboardedKey) ?? false;
 
   @override
   void initState() {
     super.initState();
-    _lang = widget.prefs.getString(_langKey) ??
-        (PlatformDispatcher.instance.locale.languageCode == 'ar' ? 'ar' : 'en');
-    _onboarded = widget.prefs.getBool(_onboardedKey) ?? false;
+    // Consent, ATT and ads wait until onboarding is done, so a new player
+    // sees the game first, not a permission prompt.
+    if (_onboarded) unawaited(widget.monetization.start());
   }
 
   void _toggleLanguage() {
@@ -72,6 +71,7 @@ class _ReverseTalkAppState extends State<ReverseTalkApp> {
 
   void _completeOnboarding() {
     setState(() => _onboarded = true);
+    unawaited(widget.monetization.start());
   }
 
   @override
