@@ -263,15 +263,29 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('free players see an interstitial every third round only',
+  testWidgets('free players see an interstitial every second round',
       (t) async {
     final h = await Harness.create();
     await t.pumpWidget(h.app());
     await playRound(h, t);
-    await playRound(h, t);
     expect(h.money.interstitials, 0);
     await playRound(h, t);
     expect(h.money.interstitials, 1);
+    await playRound(h, t);
+    expect(h.money.interstitials, 1);
+    await playRound(h, t);
+    expect(h.money.interstitials, 2);
+  });
+
+  test('round count survives an app restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final first = FakeMonetization(prefs);
+    await first.roundFinished();
+    expect(first.interstitials, 0);
+    final afterRestart = FakeMonetization(prefs);
+    await afterRestart.roundFinished();
+    expect(afterRestart.interstitials, 1);
   });
 
   testWidgets('Pro players never see interstitials', (t) async {

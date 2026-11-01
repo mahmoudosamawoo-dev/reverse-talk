@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
+import 'package:flutter/widgets.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
+
 import 'ad_config.dart';
 import 'monetization.dart';
 
@@ -15,6 +18,8 @@ class AdMobMonetization extends Monetization {
   ProductDetails? _product;
   InterstitialAd? _interstitial;
   RewardedAd? _rewarded;
+  BannerAd? _banner;
+  bool _bannerLoaded = false;
   bool _adsReady = false;
   bool _started = false;
 
@@ -38,7 +43,10 @@ class AdMobMonetization extends Monetization {
       if (!await ConsentInformation.instance.canRequestAds()) return;
       await MobileAds.instance.initialize();
       _adsReady = true;
-      if (!isPro) _loadInterstitial();
+      if (!isPro) {
+        _loadInterstitial();
+        _loadBanner();
+      }
       _loadRewarded();
     } catch (_) {
       // No ads is better than a crash; the game works either way.
@@ -81,6 +89,36 @@ class AdMobMonetization extends Monetization {
         onAdLoaded: (ad) => _rewarded = ad,
         onAdFailedToLoad: (_) => _rewarded = null,
       ),
+    );
+  }
+
+  void _loadBanner() {
+    _banner = BannerAd(
+      adUnitId: AdConfig.banner,
+      size: AdSize.banner,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (_) {
+          _bannerLoaded = true;
+          notifyListeners();
+        },
+        onAdFailedToLoad: (ad, _) {
+          ad.dispose();
+          _banner = null;
+          _bannerLoaded = false;
+        },
+      ),
+    )..load();
+  }
+
+  @override
+  Widget? banner() {
+    final ad = _banner;
+    if (isPro || ad == null || !_bannerLoaded) return null;
+    return SizedBox(
+      width: ad.size.width.toDouble(),
+      height: ad.size.height.toDouble(),
+      child: AdWidget(ad: ad),
     );
   }
 
@@ -156,7 +194,8 @@ class AdMobMonetization extends Monetization {
     if (product == null) return false;
     try {
       return await _iap.buyNonConsumable(
-          purchaseParam: PurchaseParam(productDetails: product));
+        purchaseParam: PurchaseParam(productDetails: product),
+      );
     } catch (_) {
       return false;
     }
@@ -171,12 +210,16 @@ class AdMobMonetization extends Monetization {
 
   Future<void> _onPurchases(List<PurchaseDetails> list) async {
     for (final p in list) {
-      final ok = p.status == PurchaseStatus.purchased ||
+      final ok =
+          p.status == PurchaseStatus.purchased ||
           p.status == PurchaseStatus.restored;
       if (ok && p.productID == AdConfig.proProductId) {
         await grantPro();
         _interstitial?.dispose();
         _interstitial = null;
+        _banner?.dispose();
+        _banner = null;
+        _bannerLoaded = false;
       }
       if (p.pendingCompletePurchase) await _iap.completePurchase(p);
     }
@@ -187,6 +230,7 @@ class AdMobMonetization extends Monetization {
     _purchases?.cancel();
     _interstitial?.dispose();
     _rewarded?.dispose();
+    _banner?.dispose();
     super.dispose();
   }
 }

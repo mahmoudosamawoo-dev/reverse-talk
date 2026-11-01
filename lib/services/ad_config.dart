@@ -26,6 +26,14 @@ class AdConfig {
       ? 'ca-app-pub-6052771443519576/6133567924' // iOS production
       : 'ca-app-pub-6052771443519576/9771888047'; // Android production
 
+  static String get banner => kDebugMode
+      ? (Platform.isIOS
+            ? 'ca-app-pub-3940256099942544/2934735716'
+            : 'ca-app-pub-3940256099942544/6300978111')
+      : Platform.isIOS
+      ? 'ca-app-pub-6052771443519576/8307597284' // iOS production
+      : 'ca-app-pub-6052771443519576/3348456633'; // Android production
+
   /// Non-consumable product. Create it with this exact ID in
   /// App Store Connect and Google Play Console.
   static const proProductId = 'reverse_talk_pro';

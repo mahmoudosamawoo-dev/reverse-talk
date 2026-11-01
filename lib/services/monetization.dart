@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/phrase_packs.dart';
 
 /// Ads, the one-time Pro purchase, and timed pack unlocks.
@@ -8,16 +9,15 @@ import '../models/phrase_packs.dart';
 /// The device implementation is AdMobMonetization; tests use a fake.
 abstract class Monetization extends ChangeNotifier {
   Monetization(this.prefs, {DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final SharedPreferences prefs;
   final DateTime Function() _now;
 
   static const proKey = 'pro';
-  static const adEveryRounds = 3;
+  static const adEveryRounds = 2;
+  static const roundsKey = 'ad_rounds';
   static const rewardedUnlock = Duration(hours: 1);
-
-  int _finishedRounds = 0;
 
   bool get isPro => prefs.getBool(proKey) ?? false;
 
@@ -30,8 +30,7 @@ abstract class Monetization extends ChangeNotifier {
   Duration? unlockLeft(String packId) {
     final until = prefs.getInt('unlock_$packId');
     if (until == null) return null;
-    final left =
-        DateTime.fromMillisecondsSinceEpoch(until).difference(_now());
+    final left = DateTime.fromMillisecondsSinceEpoch(until).difference(_now());
     return left > Duration.zero ? left : null;
   }
 
@@ -42,20 +41,27 @@ abstract class Monetization extends ChangeNotifier {
   /// interstitial after every [adEveryRounds] rounds, never mid-round.
   Future<void> roundFinished() async {
     if (isPro) return;
-    _finishedRounds++;
-    if (_finishedRounds % adEveryRounds == 0) await showInterstitial();
+    // Saved, so short sessions still add up across app launches.
+    final rounds = (prefs.getInt(roundsKey) ?? 0) + 1;
+    await prefs.setInt(roundsKey, rounds);
+    if (rounds % adEveryRounds == 0) await showInterstitial();
   }
 
   /// Shows a rewarded ad; on reward, unlocks [packId] for an hour.
   Future<bool> unlockWithAd(String packId) async {
     if (!await showRewarded()) return false;
-    await prefs.setInt('unlock_$packId',
-        _now().add(rewardedUnlock).millisecondsSinceEpoch);
+    await prefs.setInt(
+      'unlock_$packId',
+      _now().add(rewardedUnlock).millisecondsSinceEpoch,
+    );
     notifyListeners();
     return true;
   }
 
   // ------------------------------------------------- platform-specific part
+
+  /// Banner for the result screen, or null (Pro, not loaded, or no ads).
+  Widget? banner() => null;
 
   /// Localized Pro price from the store, null until it loads.
   String? get proPrice;

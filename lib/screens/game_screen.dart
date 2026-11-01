@@ -743,10 +743,17 @@ class _GameScreenState extends State<GameScreen> {
   Widget _resultStage(AppPalette p, S s) {
     final score = _score!;
     bool isPlaying(String? path) => path != null && _playing == path;
+    final banner = widget.monetization.banner();
     return Column(
       key: const ValueKey('result'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Top of the screen, far from the buttons, to avoid accidental taps.
+        if (banner != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Center(child: banner),
+          ),
         const Spacer(),
         Semantics(
           label: s.match(score.percentage, score.grade),
