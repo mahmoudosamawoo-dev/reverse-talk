@@ -41,6 +41,6 @@ class AdConfig {
 
 /// Public links. Empty means "not published yet" and the UI hides them.
 class Links {
-  static const privacyPolicy = '';
+  static const privacyPolicy = 'https://reversetalk-privacy.web.app';
   static const store = '';
 }
