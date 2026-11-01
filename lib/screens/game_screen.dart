@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
+
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../l10n/strings.dart';
 import '../models/phrases.dart';
 import '../services/ad_config.dart';
@@ -81,7 +83,7 @@ class _GameScreenState extends State<GameScreen> {
   Problem? _problem;
   final _shareKey = GlobalKey();
   String _packId = 'everyday';
-  
+
   late bool _wasPro = widget.monetization.isPro;
 
   late final StreamSubscription<void> _finishedSub;
@@ -219,8 +221,10 @@ class _GameScreenState extends State<GameScreen> {
       case ProAction.restore:
         await m.restore();
       case ProAction.privacy:
-        await launchUrl(Uri.parse(Links.privacyPolicy),
-            mode: LaunchMode.externalApplication);
+        await launchUrl(
+          Uri.parse(Links.privacyPolicy),
+          mode: LaunchMode.externalApplication,
+        );
     }
   }
 
@@ -231,25 +235,26 @@ class _GameScreenState extends State<GameScreen> {
     if (mounted) await _reset();
   }
 
-  /// Sends the reversed take so a friend has to guess what was said.
-  Future<void> _applyEffect(S s, String effectName, Uint8List Function(Uint8List) effect) async {
-    final reversed = _reversed;
-    if (reversed == null) return;
+  /// Pro: runs the player's original take through a voice effect and plays it.
+  Future<void> _applyEffect(S s, Uint8List Function(Uint8List) effect) async {
+    final original = _original;
+    if (original == null || _recording || _busy) return;
     HapticFeedback.selectionClick();
     try {
-      final wav = await File(reversed).readAsBytes();
-      final effected = effect(wav);
-      final effDir = await getTemporaryDirectory();
-      final effPath = '${effDir.path}/effect_${DateTime.now().millisecondsSinceEpoch}.wav';
-      await File(effPath).writeAsBytes(effected);
+      final wav = await File(original).readAsBytes();
+      final effected = await compute(effect, wav);
+      final dir = await getTemporaryDirectory();
+      final path =
+          '${dir.path}/effect_${DateTime.now().millisecondsSinceEpoch}.wav';
+      await File(path).writeAsBytes(effected);
       if (!mounted) return;
-      setState(() => _reversed = effPath);
-      _toast(s.effectApplied(effectName));
+      await _toggle(path);
     } catch (_) {
-      if (mounted) _toast(s.processFailed);
+      if (mounted) setState(() => _problem = Problem.playFailed);
     }
   }
 
+  /// Sends the reversed take so a friend has to guess what was said.
   Future<void> _sendRiddle(S s, BuildContext button) async {
     final reversed = _reversed;
     if (reversed == null) return;
@@ -420,8 +425,12 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _dialogAction(BuildContext ctx, String label, VoidCallback onTap,
-      {bool primary = false}) {
+  Widget _dialogAction(
+    BuildContext ctx,
+    String label,
+    VoidCallback onTap, {
+    bool primary = false,
+  }) {
     final platform = Theme.of(ctx).platform;
     if (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS) {
       return CupertinoDialogAction(
@@ -445,12 +454,12 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   String _problemText(S s, Problem p) => switch (p) {
-        Problem.tooShort => s.tooShort,
-        Problem.micBusy => s.micBusy,
-        Problem.processFailed => s.processFailed,
-        Problem.playFailed => s.playFailed,
-        Problem.shareFailed => s.shareFailed,
-      };
+    Problem.tooShort => s.tooShort,
+    Problem.micBusy => s.micBusy,
+    Problem.processFailed => s.processFailed,
+    Problem.playFailed => s.playFailed,
+    Problem.shareFailed => s.shareFailed,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -467,8 +476,9 @@ class _GameScreenState extends State<GameScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 child: AnimatedSwitcher(
-                  duration:
-                      reduce ? Duration.zero : const Duration(milliseconds: 260),
+                  duration: reduce
+                      ? Duration.zero
+                      : const Duration(milliseconds: 260),
                   switchInCurve: Curves.easeOutCubic,
                   switchOutCurve: Curves.easeInCubic,
                   child: _busy ? _processing(p) : _body(p, s),
@@ -482,57 +492,65 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _header(AppPalette p, S s) => Container(
-        height: 56,
-        padding: const EdgeInsetsDirectional.only(start: 24, end: 12),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: p.border)),
+    height: 56,
+    padding: const EdgeInsetsDirectional.only(start: 24, end: 12),
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: p.border)),
+    ),
+    child: Row(
+      children: [
+        Text(
+          s.appName,
+          style: TextStyle(
+            color: p.text,
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        child: Row(
-          children: [
-            Text(s.appName,
-                style: TextStyle(
-                    color: p.text, fontSize: 20, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 12),
-            StageIndicator(
-                stage: _stage.index, label: s.stage(_stage.index, 3)),
-            const Spacer(),
-            if (_stage == Stage.record && !_recording)
-              TextButton(
-                  onPressed: _busy ? null : _toggleLanguage,
-                  child: Text(s.otherLanguage))
-            else
-              TextButton(onPressed: _reset, child: Text(s.startOver)),
-          ],
-        ),
-      );
+        const SizedBox(width: 12),
+        StageIndicator(stage: _stage.index, label: s.stage(_stage.index, 3)),
+        const Spacer(),
+        if (_stage == Stage.record && !_recording)
+          TextButton(
+            onPressed: _busy ? null : _toggleLanguage,
+            child: Text(s.otherLanguage),
+          )
+        else
+          TextButton(onPressed: _reset, child: Text(s.startOver)),
+      ],
+    ),
+  );
 
   Widget _processing(AppPalette p) => Center(
-        key: const ValueKey('busy'),
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 1.5, color: p.ink),
-        ),
-      );
+    key: const ValueKey('busy'),
+    child: SizedBox(
+      width: 24,
+      height: 24,
+      child: CircularProgressIndicator(strokeWidth: 1.5, color: p.ink),
+    ),
+  );
 
   Widget _body(AppPalette p, S s) => switch (_stage) {
-        Stage.record => _recordStage(p, s),
-        Stage.imitate => _imitateStage(p, s),
-        Stage.result => _resultStage(p, s),
-      };
+    Stage.record => _recordStage(p, s),
+    Stage.imitate => _imitateStage(p, s),
+    Stage.result => _resultStage(p, s),
+  };
 
   Widget _title(AppPalette p, String text, {Widget? sub}) => Column(
-        children: [
-          Text(text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: p.text,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w600,
-                  height: 1.25)),
-          if (sub != null) ...[const SizedBox(height: 8), sub],
-        ],
-      );
+    children: [
+      Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: p.text,
+          fontSize: 28,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
+        ),
+      ),
+      if (sub != null) ...[const SizedBox(height: 8), sub],
+    ],
+  );
 
   Widget _notice(AppPalette p, S s) {
     final problem = _problem!;
@@ -542,9 +560,11 @@ class _GameScreenState extends State<GameScreen> {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Flexible(
-          child: Text(_problemText(s, problem),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: p.record, fontSize: 15)),
+          child: Text(
+            _problemText(s, problem),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: p.record, fontSize: 15),
+          ),
         ),
         if (retryable)
           TextButton(onPressed: _startRecording, child: Text(s.retry)),
@@ -553,37 +573,42 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _recorder(AppPalette p, S s, {required String idle}) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: 34,
-            child: Text(_recording ? _clock : '',
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                    color: p.record,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: AppStyles.tabular)),
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(
+        height: 34,
+        child: Text(
+          _recording ? _clock : '',
+          textDirection: TextDirection.ltr,
+          style: TextStyle(
+            color: p.record,
+            fontSize: 22,
+            fontWeight: FontWeight.w500,
+            fontFeatures: AppStyles.tabular,
           ),
-          const SizedBox(height: 16),
-          RecordButton(
-            key: recordButtonKey,
-            isRecording: _recording,
-            label: _recording ? s.stop : idle,
-            onTap: _recording ? _stopRecording : _startRecording,
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: Center(
-              child: _problem != null
-                  ? _notice(p, s)
-                  : Text(_recording ? s.tapToStop : idle,
-                      style: TextStyle(color: p.textSecondary, fontSize: 15)),
-            ),
-          ),
-        ],
-      );
+        ),
+      ),
+      const SizedBox(height: 16),
+      RecordButton(
+        key: recordButtonKey,
+        isRecording: _recording,
+        label: _recording ? s.stop : idle,
+        onTap: _recording ? _stopRecording : _startRecording,
+      ),
+      const SizedBox(height: 12),
+      SizedBox(
+        height: 48,
+        child: Center(
+          child: _problem != null
+              ? _notice(p, s)
+              : Text(
+                  _recording ? s.tapToStop : idle,
+                  style: TextStyle(color: p.textSecondary, fontSize: 15),
+                ),
+        ),
+      ),
+    ],
+  );
 
   Widget _recordStage(AppPalette p, S s) {
     final phrase = _phrase;
@@ -599,8 +624,10 @@ class _GameScreenState extends State<GameScreen> {
               ? SizedBox(
                   height: 44,
                   child: Center(
-                    child: Text(s.willReverse,
-                        style: TextStyle(color: p.textSecondary, fontSize: 15)),
+                    child: Text(
+                      s.willReverse,
+                      style: TextStyle(color: p.textSecondary, fontSize: 15),
+                    ),
                   ),
                 )
               : Padding(
@@ -617,7 +644,9 @@ class _GameScreenState extends State<GameScreen> {
                           foregroundColor: p.text,
                           side: BorderSide(color: p.border),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                         ),
                         child: Text(phrase == null ? s.suggest : s.another),
                       ),
@@ -629,13 +658,18 @@ class _GameScreenState extends State<GameScreen> {
                           foregroundColor: p.text,
                           side: BorderSide(color: p.border),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.layers_outlined,
-                                size: 18, color: p.textSecondary),
+                            Icon(
+                              Icons.layers_outlined,
+                              size: 18,
+                              color: p.textSecondary,
+                            ),
                             const SizedBox(width: 6),
                             Text(_currentPack(s).name(arabic: s.ar)),
                           ],
@@ -651,11 +685,14 @@ class _GameScreenState extends State<GameScreen> {
           height: 24,
           child: rounds == 0
               ? null
-              : Text(s.stats(rounds, widget.stats.best),
+              : Text(
+                  s.stats(rounds, widget.stats.best),
                   style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 13,
-                      fontFeatures: AppStyles.tabular)),
+                    color: p.textSecondary,
+                    fontSize: 13,
+                    fontFeatures: AppStyles.tabular,
+                  ),
+                ),
         ),
         const Spacer(),
       ],
@@ -663,40 +700,45 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _imitateStage(AppPalette p, S s) => Column(
-        key: const ValueKey('imitate'),
-        children: [
-          const SizedBox(height: 32),
-          _title(p, s.listenAndCopy,
-              sub: Text(s.passPhone,
-                  style: TextStyle(color: p.textSecondary, fontSize: 15))),
-          const SizedBox(height: 32),
-          PlayRow(
-            label: s.reversed,
-            semanticLabel: _playing == _reversed && _playing != null
-                ? s.pause(s.reversed)
-                : s.play(s.reversed),
-            emphasized: true,
-            isPlaying: _playing != null && _playing == _reversed,
-            onTap: () => _toggle(_reversed),
-            trailing: _SpeedChip(
-              speed: _speed,
-              label: _speed == 1.0 ? s.normalSpeed : s.slow,
-              onTap: _toggleSpeed,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Builder(
-            builder: (button) => TextButton.icon(
-              onPressed: () => _sendRiddle(s, button),
-              icon: const Icon(Icons.quiz_outlined, size: 18),
-              label: Text(s.sendRiddle),
-            ),
-          ),
-          const Spacer(),
-          _recorder(p, s, idle: s.copy),
-          const Spacer(),
-        ],
-      );
+    key: const ValueKey('imitate'),
+    children: [
+      const SizedBox(height: 32),
+      _title(
+        p,
+        s.listenAndCopy,
+        sub: Text(
+          s.passPhone,
+          style: TextStyle(color: p.textSecondary, fontSize: 15),
+        ),
+      ),
+      const SizedBox(height: 32),
+      PlayRow(
+        label: s.reversed,
+        semanticLabel: _playing == _reversed && _playing != null
+            ? s.pause(s.reversed)
+            : s.play(s.reversed),
+        emphasized: true,
+        isPlaying: _playing != null && _playing == _reversed,
+        onTap: () => _toggle(_reversed),
+        trailing: _SpeedChip(
+          speed: _speed,
+          label: _speed == 1.0 ? s.normalSpeed : s.slow,
+          onTap: _toggleSpeed,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Builder(
+        builder: (button) => TextButton.icon(
+          onPressed: () => _sendRiddle(s, button),
+          icon: const Icon(Icons.quiz_outlined, size: 18),
+          label: Text(s.sendRiddle),
+        ),
+      ),
+      const Spacer(),
+      _recorder(p, s, idle: s.copy),
+      const Spacer(),
+    ],
+  );
 
   Widget _resultStage(AppPalette p, S s) {
     final score = _score!;
@@ -717,43 +759,55 @@ class _GameScreenState extends State<GameScreen> {
                     ? Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: p.record),
                           ),
-                          child: Text(s.newBest,
-                              style: TextStyle(
-                                  color: p.record,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600)),
+                          child: Text(
+                            s.newBest,
+                            style: TextStyle(
+                              color: p.record,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       )
                     : null,
               ),
-              Text('${score.percentage}%',
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                      color: p.text,
-                      fontSize: 88,
-                      fontWeight: FontWeight.w600,
-                      height: 1,
-                      letterSpacing: -2.5,
-                      fontFeatures: AppStyles.tabular)),
+              Text(
+                '${score.percentage}%',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 88,
+                  fontWeight: FontWeight.w600,
+                  height: 1,
+                  letterSpacing: -2.5,
+                  fontFeatures: AppStyles.tabular,
+                ),
+              ),
               const SizedBox(height: 12),
-              Text(s.grade(score.grade),
-                  style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w500)),
+              Text(
+                s.grade(score.grade),
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),
         const Spacer(),
         PlayRow(
           label: s.original,
-          semanticLabel:
-              isPlaying(_original) ? s.pause(s.original) : s.play(s.original),
+          semanticLabel: isPlaying(_original)
+              ? s.pause(s.original)
+              : s.play(s.original),
           isPlaying: isPlaying(_original),
           onTap: () => _toggle(_original),
         ),
@@ -776,23 +830,23 @@ class _GameScreenState extends State<GameScreen> {
               children: [
                 _EffectChip(
                   label: s.effectRobot,
-                  onTap: () => _applyEffect(s, 'robot', VoiceEffects.robot),
+                  onTap: () => _applyEffect(s, VoiceEffects.robot),
                 ),
                 _EffectChip(
                   label: s.effectChipmunk,
-                  onTap: () => _applyEffect(s, 'chipmunk', VoiceEffects.chipmunk),
+                  onTap: () => _applyEffect(s, VoiceEffects.chipmunk),
                 ),
                 _EffectChip(
                   label: s.effectDeep,
-                  onTap: () => _applyEffect(s, 'deep', VoiceEffects.deep),
+                  onTap: () => _applyEffect(s, VoiceEffects.deep),
                 ),
                 _EffectChip(
                   label: s.effectEcho,
-                  onTap: () => _applyEffect(s, 'echo', VoiceEffects.echo),
+                  onTap: () => _applyEffect(s, VoiceEffects.echo),
                 ),
                 _EffectChip(
                   label: s.effectSlowMo,
-                  onTap: () => _applyEffect(s, 'slow-mo', VoiceEffects.slowMo),
+                  onTap: () => _applyEffect(s, VoiceEffects.slowMo),
                 ),
               ],
             ),
@@ -800,28 +854,46 @@ class _GameScreenState extends State<GameScreen> {
         else
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: p.record.withValues(alpha: 0.08),
-                border: Border.all(color: p.record.withValues(alpha: 0.3)),
+            child: Center(
+              child: InkWell(
+                key: const ValueKey('effects-locked'),
                 borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.lock_outline, color: p.record, size: 16),
-                  const SizedBox(width: 6),
-                  Text(s.effects,
-                      style: TextStyle(
+                onTap: () => _openPro(s),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.record.withValues(alpha: 0.08),
+                    border: Border.all(color: p.record.withValues(alpha: 0.3)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_outline, color: p.record, size: 16),
+                      const SizedBox(width: 6),
+                      Text(
+                        s.effects,
+                        style: TextStyle(
                           color: p.record,
                           fontSize: 13,
-                          fontWeight: FontWeight.w500)),
-                  const SizedBox(width: 4),
-                  Text('(${s.goPro})',
-                      style: TextStyle(
-                          color: p.textSecondary, fontSize: 12, fontStyle: FontStyle.italic)),
-                ],
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '(${s.goPro})',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -841,9 +913,10 @@ class _GameScreenState extends State<GameScreen> {
                     foregroundColor: p.onInk,
                     shape: const StadiumBorder(),
                     textStyle: const TextStyle(
-                        fontFamily: AppStyles.fontFamily,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w500),
+                      fontFamily: AppStyles.fontFamily,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   child: Text(s.newRound),
                 ),
@@ -878,8 +951,11 @@ class _GameScreenState extends State<GameScreen> {
 }
 
 class _SpeedChip extends StatelessWidget {
-  const _SpeedChip(
-      {required this.speed, required this.label, required this.onTap});
+  const _SpeedChip({
+    required this.speed,
+    required this.label,
+    required this.onTap,
+  });
 
   final double speed;
   final String label;
@@ -907,13 +983,16 @@ class _SpeedChip extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: slow ? p.ink : p.border),
               ),
-              child: Text(slow ? '0.7×' : '1×',
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                      color: slow ? p.onInk : p.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: AppStyles.tabular)),
+              child: Text(
+                slow ? '0.7×' : '1×',
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  color: slow ? p.onInk : p.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: AppStyles.tabular,
+                ),
+              ),
             ),
           ),
         ),
@@ -947,12 +1026,15 @@ class _PackSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 12, bottom: 20),
-              child: Text(s.choosePack,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: p.text,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600)),
+              child: Text(
+                s.choosePack,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             ...packs.map((pack) {
               final isActive = pack.id == currentId;
@@ -962,12 +1044,16 @@ class _PackSheet extends StatelessWidget {
                   onPressed: () => Navigator.pop(context, pack),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(
-                        color: isActive ? p.record : p.border,
-                        width: isActive ? 2 : 1),
-                    backgroundColor:
-                        isActive ? p.record.withValues(alpha: 0.08) : null,
+                      color: isActive ? p.record : p.border,
+                      width: isActive ? 2 : 1,
+                    ),
+                    backgroundColor: isActive
+                        ? p.record.withValues(alpha: 0.08)
+                        : null,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -975,33 +1061,44 @@ class _PackSheet extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: Text(pack.name(arabic: s.ar),
-                                style: TextStyle(
-                                    color: p.text,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600)),
+                            child: Text(
+                              pack.name(arabic: s.ar),
+                              style: TextStyle(
+                                color: p.text,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                           if (!monetization.isUnlocked(pack))
-                            Icon(Icons.lock_outline,
-                                size: 16, color: p.textSecondary),
+                            Icon(
+                              Icons.lock_outline,
+                              size: 16,
+                              color: p.textSecondary,
+                            ),
                           if (!monetization.isPro &&
                               monetization.unlockLeft(pack.id) != null)
                             Padding(
-                              padding:
-                                  const EdgeInsetsDirectional.only(start: 8),
-                              child: Icon(Icons.hourglass_top,
-                                  size: 16, color: p.record),
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 8,
+                              ),
+                              child: Icon(
+                                Icons.hourglass_top,
+                                size: 16,
+                                color: p.record,
+                              ),
                             ),
                         ],
                       ),
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                            s.phraseCount(pack
-                                .phrases(arabic: s.ar)
-                                .length),
-                            style: TextStyle(
-                                color: p.textSecondary, fontSize: 13)),
+                          s.phraseCount(pack.phrases(arabic: s.ar).length),
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -1014,9 +1111,11 @@ class _PackSheet extends StatelessWidget {
                 onPressed: monetization.isPro
                     ? null
                     : () => Navigator.pop(context, ProAction.buy),
-                child: Text(monetization.isPro
-                    ? s.youArePro
-                    : s.buyPro(monetization.proPrice)),
+                child: Text(
+                  monetization.isPro
+                      ? s.youArePro
+                      : s.buyPro(monetization.proPrice),
+                ),
               ),
             ),
           ],
@@ -1028,11 +1127,7 @@ class _PackSheet extends StatelessWidget {
 
 /// Bottom sheet with Pro perks, purchase, and account options.
 class _ProSheet extends StatefulWidget {
-  const _ProSheet({
-    required this.s,
-    required this.monetization,
-    this.pack,
-  });
+  const _ProSheet({required this.s, required this.monetization, this.pack});
 
   final S s;
   final Monetization monetization;
@@ -1079,17 +1174,21 @@ class _ProSheetState extends State<_ProSheet> {
               padding: const EdgeInsets.only(top: 12, bottom: 20),
               child: Column(
                 children: [
-                  Text(s.goPro,
-                      style: TextStyle(
-                          color: p.text,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600)),
+                  Text(
+                    s.goPro,
+                    style: TextStyle(
+                      color: p.text,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   if (!_isPro)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(_price ?? '',
-                          style:
-                              TextStyle(color: p.textSecondary, fontSize: 14)),
+                      child: Text(
+                        _price ?? '',
+                        style: TextStyle(color: p.textSecondary, fontSize: 14),
+                      ),
                     ),
                 ],
               ),
@@ -1101,12 +1200,15 @@ class _ProSheetState extends State<_ProSheet> {
               const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(s.perkOnce,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: AppPalette.of(context).textSecondary,
-                        fontSize: 13,
-                        fontStyle: FontStyle.italic)),
+                child: Text(
+                  s.perkOnce,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppPalette.of(context).textSecondary,
+                    fontSize: 13,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
@@ -1124,31 +1226,31 @@ class _ProSheetState extends State<_ProSheet> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: FilledButton.tonal(
-                  onPressed: () =>
-                      Navigator.pop(context, ProAction.watchAd),
+                  onPressed: () => Navigator.pop(context, ProAction.watchAd),
                   child: Text(s.watchToUnlock),
                 ),
               ),
             if (_isPro)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Text(s.youArePro,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: p.record,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600)),
+                child: Text(
+                  s.youArePro,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: p.record,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             Divider(color: p.border),
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(context, ProAction.restore),
+              onPressed: () => Navigator.pop(context, ProAction.restore),
               child: Text(s.restore),
             ),
             if (Links.privacyPolicy.isNotEmpty)
               TextButton(
-                onPressed: () =>
-                    Navigator.pop(context, ProAction.privacy),
+                onPressed: () => Navigator.pop(context, ProAction.privacy),
                 child: Text(s.privacy),
               ),
           ],
@@ -1172,10 +1274,7 @@ class _Perk extends StatelessWidget {
           Icon(Icons.check_circle, color: p.record, size: 20),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(title,
-                style: TextStyle(
-                    color: p.text,
-                    fontSize: 15)),
+            child: Text(title, style: TextStyle(color: p.text, fontSize: 15)),
           ),
         ],
       ),

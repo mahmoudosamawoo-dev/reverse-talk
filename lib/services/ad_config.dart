@@ -1,16 +1,28 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 /// Every ID and link that changes between test and production lives here.
 ///
-/// All ad unit IDs below are now production units (from user input).
-/// Also updated in ios/Runner/Info.plist (GADApplicationIdentifier) and
+/// Release builds use the production AdMob units below. The app IDs live in
+/// ios/Runner/Info.plist (GADApplicationIdentifier) and
 /// android/app/src/main/AndroidManifest.xml (APPLICATION_ID).
 class AdConfig {
-  static String get interstitial => Platform.isIOS
+  /// Debug builds always load Google's test units, so tapping ads while
+  /// developing can't get the AdMob account flagged for invalid traffic.
+  static String get interstitial => kDebugMode
+      ? (Platform.isIOS
+            ? 'ca-app-pub-3940256099942544/4411468910'
+            : 'ca-app-pub-3940256099942544/1033173712')
+      : Platform.isIOS
       ? 'ca-app-pub-6052771443519576/7145724706' // iOS production
       : 'ca-app-pub-6052771443519576/4227470214'; // Android production
 
-  static String get rewarded => Platform.isIOS
+  static String get rewarded => kDebugMode
+      ? (Platform.isIOS
+            ? 'ca-app-pub-3940256099942544/1712485313'
+            : 'ca-app-pub-3940256099942544/5224354917')
+      : Platform.isIOS
       ? 'ca-app-pub-6052771443519576/6133567924' // iOS production
       : 'ca-app-pub-6052771443519576/9771888047'; // Android production
 
