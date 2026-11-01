@@ -1,4 +1,4 @@
-package com.antigravity.reversetalk.reverse_talk
+package com.mo.reversetalk
 
 import io.flutter.embedding.android.FlutterActivity
 
