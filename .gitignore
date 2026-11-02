@@ -56,3 +56,18 @@ app.*.map.json
 /ios/Runner/Assets.xcassets/LaunchImage.imageset/
 /ios/Runner/Assets.xcassets/BrandingImage.imageset/
 /web/splash/
+
+# Secrets: signing keys, credentials, tokens
+*.jks
+*.keystore
+android/key.properties
+android/app/key.properties
+ios/Runner/GoogleService-Info.plist
+android/app/google-services.json
+.env
+*.p12
+*.p8
+*.mobileprovision
+
+# macOS screenshots
+*.png
